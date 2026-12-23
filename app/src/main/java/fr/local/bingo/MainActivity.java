@@ -2,16 +2,31 @@ package fr.local.bingo;
 import android.app.*;import android.os.*;import android.content.*;import android.database.*;import android.graphics.Color;import android.view.*;import android.widget.*;import java.time.*;import java.util.*;import java.time.*;import android.content.res.ColorStateList;
 public class MainActivity extends Activity {
  Store db;LinearLayout root;int year;LocalDate today;boolean readOnly=false;String page="grid";int viewingYear;
- public void onCreate(Bundle b){super.onCreate(b);db=new Store(this);String saved=db.val("SELECT value FROM meta WHERE key=?","clock");today=saved==null?LocalDate.now():LocalDate.parse(saved);year=today.getYear();db.rollover(year);grid(year);}
+ public void onCreate(Bundle b){super.onCreate(b);db=new Store(this);today=simulatedDate();year=today.getYear();db.rollover(year);grid(year);}
  TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setPadding(12,12,12,12);return t;}
  void init(String title){ScrollView sc=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(12,16,12,16);sc.addView(root);setContentView(sc);root.addView(text(title,23));Button menu=new Button(this);menu.setText("☰ Menu");root.addView(menu);menu.setOnClickListener(v->menu());Button clock=new Button(this);clock.setText("TEST : "+today);root.addView(clock,0);clock.setOnClickListener(v->testClock());}
  void button(String label,Runnable action){Button b=new Button(this);b.setText(label);root.addView(b);b.setOnClickListener(v->action.run());}
  void msg(String s){new AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK",null).show();}
  void ask(String title,String hint,java.util.function.Consumer<String> action){EditText e=new EditText(this);e.setHint(hint);new AlertDialog.Builder(this).setTitle(title).setView(e).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",(d,w)->{String s=e.getText().toString().trim();if(!s.isEmpty())action.accept(s);}).show();}
  boolean editable(int y){return (y>year || (y==year && !today.isAfter(LocalDate.of(year,1,15)))) && !db.locked(y);}
+ final Handler clockHandler=new Handler(Looper.getMainLooper());
+ final Runnable clockTick=new Runnable(){@Override public void run(){refreshDate();clockHandler.postDelayed(this,60000L);}};
+ LocalDate simulatedDate(){
+  String value=db.val("SELECT value FROM meta WHERE key=?","clock_offset");
+  if(value==null){
+   String old=db.val("SELECT value FROM meta WHERE key=?","clock");
+   if(old!=null){try{value=String.valueOf(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(),LocalDate.parse(old)));}catch(Exception ignored){} }
+   if(value==null)value="0";
+   db.run("INSERT OR REPLACE INTO meta(key,value) VALUES('clock_offset',?)",value);
+  }
+  try{return LocalDate.now().plusDays(Long.parseLong(value));}catch(Exception ignored){return LocalDate.now();}
+ }
+ void refreshDate(){if(db==null||today==null)return;LocalDate now=simulatedDate();if(!now.equals(today)){today=now;year=now.getYear();db.rollover(year);grid(year);}}
+ @Override protected void onResume(){super.onResume();if(db!=null&&today!=null){refreshDate();clockHandler.removeCallbacks(clockTick);clockHandler.postDelayed(clockTick,60000L);}}
+ @Override protected void onPause(){clockHandler.removeCallbacks(clockTick);super.onPause();}
  void menu(){new AlertDialog.Builder(this).setTitle("Menu").setItems(new String[]{"Grille en cours","Préparer l'année suivante","Archives","Historique des objectifs"},(d,i)->{if(i==0)grid(year);if(i==1)prepare(year+1);if(i==2)archives();if(i==3)history();}).show();}
  void testClock(){DatePicker picker=new DatePicker(this);picker.updateDate(today.getYear(),today.getMonthValue()-1,today.getDayOfMonth());new AlertDialog.Builder(this).setTitle("Horloge de test").setView(picker).setNegativeButton("Annuler",null).setPositiveButton("Appliquer",(d,k)->{LocalDate next=LocalDate.of(picker.getYear(),picker.getMonth()+1,picker.getDayOfMonth());if(next.isBefore(today)){new AlertDialog.Builder(this).setMessage("Revenir en arrière remet à zéro tous les statuts, récompenses gagnées et historiques. Les idées préparées restent conservées.").setNegativeButton("Annuler",null).setPositiveButton("Réinitialiser",(a,b)->changeClock(next,true)).show();}else changeClock(next,false);}).show();}
- void changeClock(LocalDate date,boolean reset){if(reset)db.resetTest();today=date;year=date.getYear();db.run("INSERT OR REPLACE INTO meta(key,value) VALUES('clock',?)",date.toString());db.rollover(year);grid(year);}
+ void changeClock(LocalDate date,boolean reset){if(reset)db.resetTest();today=date;year=date.getYear();db.run("INSERT OR REPLACE INTO meta(key,value) VALUES('clock_offset',?)",String.valueOf(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(),date)));db.rollover(year);grid(year);}
  @Override public void onBackPressed(){if(page.equals("grid")&&viewingYear==year){new AlertDialog.Builder(this).setMessage("Quitter l'application ?").setNegativeButton("Non",null).setPositiveButton("Oui",(d,k)->finish()).show();}else grid(year);}
  void home(){init("Bingo Objectifs " + year);button("Grille de l'année",()->grid(year));button("Préparer l'année suivante",()->prepare(year+1));button("Archives",this::archives);button("Historique des objectifs",this::history);button("Exporter une sauvegarde",this::exportDb);root.addView(text("Données conservées sur cet appareil. Les objectifs de l'année en cours sont figés à partir du 16 janvier.",14));}
  void prepare(int y){page="prepare";if(!db.exists(y))db.create(y,db.side(year)>0?db.side(year):4);init("Préparation " + y);root.addView(text("Grille : "+db.side(y)+" × "+db.side(y)+" | "+db.goals(y)+" / "+(db.side(y)*db.side(y))+" objectifs | "+db.count("SELECT count(*) FROM rewards WHERE year=?",String.valueOf(y))+" / "+db.side(y)+" récompenses minimum",17));
