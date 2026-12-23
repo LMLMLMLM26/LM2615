@@ -1,0 +1,1 @@
+Version test 2. Remplacer les fichiers du depot GitHub par ceux de cette archive. Le workflow corrige est inclus. Compilation non verifiee. Horloge fictive en haut de chaque ecran; retour dans le temps reinitialise les validations et gains. Les minimums objectifs/recompenses sont affiches, mais non bloques automatiquement. Sauvegarder les donnees avant tout essai.
